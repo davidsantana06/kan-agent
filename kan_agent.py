@@ -19,7 +19,7 @@ _TIMEOUT_EXIT_CODE = 124
 _LOGGER = logging.getLogger(__name__)
 
 
-def _api(method, path, headers=None, **kwargs):
+def _call_api(method, path, headers=None, **kwargs):
     url = os.environ["KAN_API_URL"] + path
     auth_headers = {"Authorization": f"Bearer {os.environ['KAN_API_KEY']}"}
 
@@ -35,15 +35,15 @@ def _api(method, path, headers=None, **kwargs):
     return response.json()
 
 
-def _comment(card_id, text):
-    _api("POST", f"/cards/{card_id}/comments", json={"comment": text})
+def _add_comment(card_id, text):
+    _call_api("POST", f"/cards/{card_id}/comments", json={"comment": text})
 
 
-def _move(card_id, list_id):
-    _api("PUT", f"/cards/{card_id}", json={"listPublicId": list_id})
+def _move_card(card_id, list_id):
+    _call_api("PUT", f"/cards/{card_id}", json={"listPublicId": list_id})
 
 
-def _normalize(name):
+def _normalize_name(name):
     return "".join(name.split()).casefold()
 
 
@@ -52,7 +52,7 @@ def _find_lists(board):
         variable: [
             item["publicId"]
             for item in board["lists"]
-            if _normalize(item["name"]) == _normalize(os.environ[variable])
+            if _normalize_name(item["name"]) == _normalize_name(os.environ[variable])
         ]
         for variable in _LIST_VARIABLES
     }
@@ -76,16 +76,16 @@ def _find_lists(board):
     return {variable: ids[0] if ids else None for variable, ids in matches.items()}
 
 
-def _candidates(email):
-    for membership in _api("GET", "/workspaces"):
+def _find_candidates(email):
+    for membership in _call_api("GET", "/workspaces"):
         workspace_id = membership["workspace"]["publicId"]
 
-        for board in _api("GET", f"/workspaces/{workspace_id}/boards"):
+        for board in _call_api("GET", f"/workspaces/{workspace_id}/boards"):
             lists = _find_lists(board)
             if not lists:
                 continue
 
-            detail = _api("GET", f"/boards/{board['publicId']}")
+            detail = _call_api("GET", f"/boards/{board['publicId']}")
             input_list_id = lists["KAN_INPUT_LIST"]
             cards = next(
                 item["cards"]
@@ -99,7 +99,7 @@ def _candidates(email):
                     yield card["publicId"], lists
 
 
-def _comments(card, email):
+def _format_comments(card, email):
     comments = []
 
     for activity in card["activities"]:
@@ -118,7 +118,7 @@ def _comments(card, email):
     return comments or ["(none)"]
 
 
-def _prompt(card, email):
+def _build_prompt(card, email):
     instructions = _AGENTS_FILE.read_text()
     for variable in _PROMPT_VARIABLES:
         placeholder = f"{{{variable}}}"
@@ -137,7 +137,7 @@ def _prompt(card, email):
         "## Description",
         card["description"] or "(empty)",
         "## Comments",
-        *_comments(card, email),
+        *_format_comments(card, email),
     ]
 
     return "\n\n".join(sections)
@@ -197,7 +197,9 @@ def _upload_files(card_id, folder):
             "x-file-content-type": content_type,
         }
         content = path.read_bytes()
-        _api("POST", f"/cards/{card_id}/attachments", data=content, headers=headers)
+        _call_api(
+            "POST", f"/cards/{card_id}/attachments", data=content, headers=headers
+        )
 
 
 if __name__ == "__main__":
@@ -210,31 +212,31 @@ if __name__ == "__main__":
         _LOGGER.info("Daily limit reached.")
         raise SystemExit
 
-    email = _api("GET", "/users/me")["email"]
-    card_id, lists = next(_candidates(email), (None, None))
+    email = _call_api("GET", "/users/me")["email"]
+    card_id, lists = next(_find_candidates(email), (None, None))
     if not card_id:
         raise SystemExit
 
     counter.parent.mkdir(parents=True, exist_ok=True)
     counter.write_text(str(runs + 1))
 
-    card = _api("GET", f"/cards/{card_id}")
+    card = _call_api("GET", f"/cards/{card_id}")
     _LOGGER.info("Card %s: %s", card_id, card["title"])
-    prompt = _prompt(card, email)
+    prompt = _build_prompt(card, email)
 
     processing_list_id = lists["KAN_PROCESSING_LIST"]
     if processing_list_id:
-        _move(card_id, processing_list_id)
+        _move_card(card_id, processing_list_id)
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
         work_dir = Path(work)
 
         try:
             summary = _run_agent(work_dir, prompt)
-            _comment(card_id, summary)
+            _add_comment(card_id, summary)
             _upload_files(card_id, work_dir / "output" / "files")
         except RuntimeError as error:
             _LOGGER.error("Card %s failed: %s", card_id, error)
-            _comment(card_id, f"{os.environ['AGENT_NAME']} failed: {error}.")
+            _add_comment(card_id, f"{os.environ['AGENT_NAME']} failed: {error}.")
 
-    _move(card_id, lists["KAN_OUTPUT_LIST"])
+    _move_card(card_id, lists["KAN_OUTPUT_LIST"])
