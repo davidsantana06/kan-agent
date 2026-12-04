@@ -10,7 +10,8 @@ from urllib.parse import quote
 import requests
 from slugify import slugify
 
-_AGENTS_FILE = Path(__file__).with_name("AGENTS.md")
+_ROOT = Path(__file__).parent
+_AGENTS_FILE = _ROOT / "AGENTS.md"
 _PROMPT_VARIABLES = ("AGENT_LANGUAGE", "MAX_FILE_SIZE_MB", "TASK_TIMEOUT_MINUTES")
 _LIST_VARIABLES = ("KAN_INPUT_LIST", "KAN_PROCESSING_LIST", "KAN_OUTPUT_LIST")
 _COMMENT_ADDED = "card.updated.comment.added"
@@ -99,7 +100,7 @@ def _prompt(card, email):
         instructions = instructions.replace(f"{{{variable}}}", os.environ[variable])
     sections = [instructions]
     if os.environ["AGENT_CUSTOM_FILE"]:
-        sections += ["# Customizations", Path(os.environ["AGENT_CUSTOM_FILE"]).read_text()]
+        sections += ["# Customizations", (_ROOT / os.environ["AGENT_CUSTOM_FILE"]).read_text()]
     sections += ["# Card", "## Title", card["title"], "## Description"]
     sections += [card["description"] or "(empty)", "## Comments", *_comments(card, email)]
     return "\n\n".join(sections)
