@@ -165,13 +165,14 @@ if __name__ == "__main__":
         raise SystemExit
     counter.parent.mkdir(parents=True, exist_ok=True)
     counter.write_text(str(runs + 1))
-    if lists["KAN_PROCESSING_LIST"]:
-        _move(card_id, lists["KAN_PROCESSING_LIST"])
     card = _api("GET", f"/cards/{card_id}")
     logging.info("Card %s: %s", card_id, card["title"])
+    prompt = _prompt(card, email)
+    if lists["KAN_PROCESSING_LIST"]:
+        _move(card_id, lists["KAN_PROCESSING_LIST"])
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
         try:
-            summary = _run_agent(Path(work), _prompt(card, email))
+            summary = _run_agent(Path(work), prompt)
             _comment(card_id, summary)
             _upload_files(card_id, Path(work, "output", "files"))
         except RuntimeError as error:
