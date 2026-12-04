@@ -1,0 +1,8 @@
+[project]
+name = "kan-agent"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "python-slugify>=9.2.0",
+    "requests>=2.34.2",
+]
