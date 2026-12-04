@@ -1,14 +1,14 @@
+from datetime import date
+from pathlib import Path
+from urllib.parse import quote
 import logging
 import mimetypes
 import os
 import subprocess
 import tempfile
-from datetime import date
-from pathlib import Path
-from urllib.parse import quote
 
-import requests
 from slugify import slugify
+import requests
 
 _ROOT = Path(__file__).parent
 _AGENTS_FILE = _ROOT / "AGENTS.md"

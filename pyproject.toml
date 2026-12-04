@@ -6,3 +6,6 @@ dependencies = [
     "python-slugify>=9.2.0",
     "requests>=2.34.2",
 ]
+
+[tool.ruff.lint.isort]
+from-first = true
