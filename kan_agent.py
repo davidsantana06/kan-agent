@@ -18,6 +18,14 @@ _COMMENT_ADDED = "card.updated.comment.added"
 _TIMEOUT_EXIT_CODE = 124
 _LOGGER = logging.getLogger(__name__)
 
+_USER_ENDPOINT = "/users/me"
+_WORKSPACES_ENDPOINT = "/workspaces"
+_BOARDS_ENDPOINT = "/workspaces/{workspace_id}/boards"
+_BOARD_ENDPOINT = "/boards/{board_id}"
+_CARD_ENDPOINT = "/cards/{card_id}"
+_COMMENTS_ENDPOINT = "/cards/{card_id}/comments"
+_ATTACHMENTS_ENDPOINT = "/cards/{card_id}/attachments"
+
 
 def _call_api(method, path, headers=None, **kwargs):
     url = os.environ["KAN_API_URL"] + path
@@ -36,11 +44,13 @@ def _call_api(method, path, headers=None, **kwargs):
 
 
 def _add_comment(card_id, text):
-    _call_api("POST", f"/cards/{card_id}/comments", json={"comment": text})
+    endpoint = _COMMENTS_ENDPOINT.format(card_id=card_id)
+    _call_api("POST", endpoint, json={"comment": text})
 
 
 def _move_card(card_id, list_id):
-    _call_api("PUT", f"/cards/{card_id}", json={"listPublicId": list_id})
+    endpoint = _CARD_ENDPOINT.format(card_id=card_id)
+    _call_api("PUT", endpoint, json={"listPublicId": list_id})
 
 
 def _normalize_name(name):
@@ -77,15 +87,17 @@ def _find_lists(board):
 
 
 def _find_candidates(email):
-    for membership in _call_api("GET", "/workspaces"):
+    for membership in _call_api("GET", _WORKSPACES_ENDPOINT):
         workspace_id = membership["workspace"]["publicId"]
+        boards_endpoint = _BOARDS_ENDPOINT.format(workspace_id=workspace_id)
 
-        for board in _call_api("GET", f"/workspaces/{workspace_id}/boards"):
+        for board in _call_api("GET", boards_endpoint):
             lists = _find_lists(board)
             if not lists:
                 continue
 
-            detail = _call_api("GET", f"/boards/{board['publicId']}")
+            board_endpoint = _BOARD_ENDPOINT.format(board_id=board["publicId"])
+            detail = _call_api("GET", board_endpoint)
             input_list_id = lists["KAN_INPUT_LIST"]
             cards = next(
                 item["cards"]
@@ -180,6 +192,7 @@ def _run_agent(work, prompt):
 
 def _upload_files(card_id, folder):
     size_limit = int(os.environ["MAX_FILE_SIZE_MB"]) * 1024 * 1024
+    endpoint = _ATTACHMENTS_ENDPOINT.format(card_id=card_id)
 
     for path in sorted(folder.iterdir()):
         is_uploadable = path.is_file() and path.stat().st_size <= size_limit
@@ -197,9 +210,7 @@ def _upload_files(card_id, folder):
             "x-file-content-type": content_type,
         }
         content = path.read_bytes()
-        _call_api(
-            "POST", f"/cards/{card_id}/attachments", data=content, headers=headers
-        )
+        _call_api("POST", endpoint, data=content, headers=headers)
 
 
 if __name__ == "__main__":
@@ -212,7 +223,7 @@ if __name__ == "__main__":
         _LOGGER.info("Daily limit reached.")
         raise SystemExit
 
-    email = _call_api("GET", "/users/me")["email"]
+    email = _call_api("GET", _USER_ENDPOINT)["email"]
     card_id, lists = next(_find_candidates(email), (None, None))
     if not card_id:
         raise SystemExit
@@ -220,7 +231,7 @@ if __name__ == "__main__":
     counter.parent.mkdir(parents=True, exist_ok=True)
     counter.write_text(str(runs + 1))
 
-    card = _call_api("GET", f"/cards/{card_id}")
+    card = _call_api("GET", _CARD_ENDPOINT.format(card_id=card_id))
     _LOGGER.info("Card %s: %s", card_id, card["title"])
     prompt = _build_prompt(card, email)
 
