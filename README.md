@@ -1,111 +1,111 @@
 # kan-agent
 
-Conecta agentes de IA de linha de comando a uma instância auto-hospedada do [Kan.bn](https://kan.bn). Nesta versão, os agentes são o Codex e o Antigravity CLI (`agy`).
+Connects command-line AI agents to a self-hosted [Kan.bn](https://kan.bn) instance. In this version, the agents are Codex and the Antigravity CLI (`agy`).
 
-## Visão geral
+## Overview
 
-O executor (`kan_agent.py`) consulta o Kan e procura um card atribuído ao usuário do agente. Ele roda o agente num container descartável e devolve o resultado ao card.
+The executor (`kan_agent.py`) polls Kan and looks for a card assigned to the agent's user. It runs the agent in a disposable container and returns the result to the card.
 
-Cada agente é uma instância do executor. O código é o mesmo, e a configuração muda pelo arquivo de ambiente da instância. Cada instância tem usuário no Kan, chave de API, login, trava, limite diário e imagem Docker próprios.
+Each agent is one instance of the executor. All instances use the same code. The environment file of the instance sets the configuration. Each instance has its own Kan user, API key, login, lock, daily limit, and Docker image.
 
-Cada execução processa no máximo um card e termina. O timer do systemd chama o executor 2 minutos depois do fim da execução anterior.
+Each run processes at most one card and then stops. The systemd timer starts the executor 2 minutes after the previous run ends.
 
-## Fluxo
+## Flow
 
 ```
-lista de entrada ──► lista de processamento ──► lista de saída
-       ▲                  (opcional)                  │
-       └──────────── o humano devolve o card ─────────┘
+input list ──► processing list ──► output list
+     ▲            (optional)            │
+     └──── the human returns the card ──┘
 ```
 
-1. O humano cria o card na lista de entrada e o atribui ao usuário do agente.
-2. O executor encontra o card. Se o quadro tem a lista de processamento, o executor move o card para ela.
-3. O agente lê o título, a descrição e os comentários do card e faz a tarefa.
-4. O executor publica o resumo como comentário e envia os anexos.
-5. O executor move o card para a lista de saída.
-6. O humano revisa o resultado. Para pedir mudanças, ele comenta e devolve o card à lista de entrada. O agente refaz a tarefa e lê os comentários novos.
+1. A human creates the card in the input list and assigns it to the agent's user.
+2. The executor finds the card. If the board has the processing list, the executor moves the card to it.
+3. The agent reads the title, the description, and the comments of the card. Then it does the task.
+4. The executor posts the summary as a comment and uploads the attachments.
+5. The executor moves the card to the output list.
+6. The human reviews the result. To ask for changes, the human adds a comment and moves the card back to the input list. The agent does the task again and reads the new comments.
 
-### Listas
+### Lists
 
-O nome das variáveis indica o papel da lista no fluxo. O nome da lista no Kan é livre.
+Each variable name tells the role of the list in the flow. The list name in Kan is free.
 
-| Variável | Papel | Obrigatória |
+| Variable | Role | Required |
 |---|---|---|
-| `KAN_INPUT_LIST` | Recebe tarefas novas e cards devolvidos. | Sim |
-| `KAN_PROCESSING_LIST` | Recebe o card durante a execução. Se ficar vazia, o card fica na lista de entrada. | Não |
-| `KAN_OUTPUT_LIST` | Recebe o card no fim, com sucesso ou com erro. Ela impede que o card volte a ser processado. | Sim |
+| `KAN_INPUT_LIST` | Receives new tasks and returned cards. | Yes |
+| `KAN_PROCESSING_LIST` | Receives the card during the run. If the value is empty, the card stays in the input list. | No |
+| `KAN_OUTPUT_LIST` | Receives the card at the end, after a success or an error. It prevents a second run on the same card. | Yes |
 
-A busca ignora maiúsculas, minúsculas e espaços. Por exemplo, "A fazer · Agentes" equivale a "afazer·AGENTES".
+The search ignores letter case and all whitespace. For example, "To do · Agents" matches "todo·AGENTS".
 
-O executor ignora o quadro e registra um aviso no log nestes casos:
+The executor skips a board and writes a warning to the log in these cases:
 
-- O quadro tem a lista de entrada, mas não tem a lista de saída.
-- Duas listas do quadro têm nomes equivalentes.
+- The board has the input list, but it does not have the output list.
+- Two lists on the board have matching names.
 
-### Contrato com o agente
+### Agent contract
 
-O executor cria uma pasta temporária por tarefa e a monta no container:
+The executor creates a temporary folder for each task and mounts it in the container:
 
-| Caminho no container | Conteúdo |
+| Path in the container | Content |
 |---|---|
-| `/task/prompt.md` | O `AGENTS.md`, depois a personalização (se houver) e depois o card. Somente leitura. |
-| `/output/summary.md` | O resumo da tarefa. Obrigatório. |
-| `/output/files/` | Os anexos. Opcional. |
-| `/auth` | O login do agente, numa pasta do host. |
+| `/task/prompt.md` | `AGENTS.md`, then the customization (if set), then the card. Read-only. |
+| `/output/summary.md` | The summary of the task. Required. |
+| `/output/files/` | The attachments. Optional. |
+| `/auth` | The agent's login, in a host folder. |
 
-O executor muda o nome de cada anexo para kebab-case. Ele ignora arquivos maiores que `MAX_FILE_SIZE_MB` e registra um aviso no log.
+The executor changes each attachment name to kebab-case. It skips files larger than `MAX_FILE_SIZE_MB` and writes a warning to the log.
 
-A tarefa falha em três casos: o tempo limite acaba, o agente termina com código diferente de 0 ou o agente não grava o `summary.md`. Em todos eles, o executor publica um comentário de erro e move o card para a lista de saída.
+The task fails in three cases: the time limit ends, the agent exits with a code other than 0, or the agent does not write `summary.md`. In each case, the executor posts an error comment and moves the card to the output list.
 
-### Segurança
+### Security
 
-- Só o executor conhece a chave do Kan. O container recebe apenas as pastas `/task`, `/output` e `/auth`.
-- O container roda com o UID do usuário que chama o executor, sem root.
-- As aprovações internas dos agentes ficam desligadas, porque o container descartável é o sandbox.
-- O container usa `docker run --rm`. Tudo é descartado no fim, inclusive as skills instaladas. Só o arquivo de login fica no host.
+- Only the executor knows the Kan key. The container gets only the `/task`, `/output`, and `/auth` folders.
+- The container runs with the UID of the user that starts the executor. It does not run as root.
+- The agents run with their approval prompts turned off, because the disposable container is the sandbox.
+- The container runs with `docker run --rm`. Docker deletes everything at the end, including the installed skills. Only the login file stays on the host.
 
-## Estrutura
+## Structure
 
-| Caminho | Função |
+| Path | Purpose |
 |---|---|
-| `kan_agent.py` | O executor. |
-| `AGENTS.md` | As instruções do agente, em inglês. O executor troca os marcadores `{AGENT_LANGUAGE}`, `{MAX_FILE_SIZE_MB}` e `{TASK_TIMEOUT_MINUTES}`. |
-| `custom.example.md` | Um exemplo de personalização. |
-| `.env.example` | Um exemplo de arquivo de ambiente de uma instância. |
-| `pyproject.toml`, `uv.lock` | As dependências Python, gerenciadas pelo [uv](https://docs.astral.sh/uv/). |
-| `agents/base/Dockerfile` | A imagem `kan-agent-base`: Node.js, a CLI `skills`, `git`, `python3`, `curl` e `zip`. |
-| `agents/codex/Dockerfile` | A imagem `kan-agent-codex`. |
-| `agents/agy/Dockerfile` | A imagem `kan-agent-agy`. |
+| `kan_agent.py` | The executor. |
+| `AGENTS.md` | The agent's instructions. The executor replaces the placeholders `{AGENT_LANGUAGE}`, `{MAX_FILE_SIZE_MB}`, and `{TASK_TIMEOUT_MINUTES}`. |
+| `custom.example.md` | An example customization. |
+| `.env.example` | An example environment file for one instance. |
+| `pyproject.toml`, `uv.lock` | The Python dependencies, managed with [uv](https://docs.astral.sh/uv/). |
+| `agents/base/Dockerfile` | The `kan-agent-base` image: Node.js, the `skills` CLI, `git`, `python3`, `curl`, and `zip`. |
+| `agents/codex/Dockerfile` | The `kan-agent-codex` image. |
+| `agents/agy/Dockerfile` | The `kan-agent-agy` image. |
 
-O executor usa duas dependências:
+The executor uses two dependencies:
 
-- `requests`: deixa as chamadas HTTP mais curtas e legíveis.
-- `python-slugify`: converte os nomes dos anexos para kebab-case, inclusive com acentos.
+- `requests`: makes the HTTP calls shorter and easier to read.
+- `python-slugify`: converts attachment names to kebab-case, including names with accents.
 
-## Requisitos
+## Requirements
 
-- VPS com Docker, `git` e acesso ao Kan pelo Tailscale.
-- O usuário `davidsantana06` no grupo `docker`.
-- O [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado para o usuário `davidsantana06`.
-- Um usuário no Kan para cada agente, com uma chave de API (Settings → API).
-- Uma conta com assinatura para cada agente: ChatGPT para o Codex e Google para o agy.
+- A VPS with Docker, `git`, and access to Kan through Tailscale.
+- The user `davidsantana06` in the `docker` group.
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) installed for the user `davidsantana06`.
+- One Kan user for each agent, with an API key (Settings → API).
+- One subscription account for each agent: ChatGPT for Codex and Google for agy.
 
-## Instalação
+## Installation
 
-Os comandos abaixo usam o Codex como exemplo. Para o agy, troque `codex` por `agy`.
+The commands below use Codex as the example. For agy, replace `codex` with `agy`.
 
-### 1. Código
+### 1. Code
 
 ```bash
-sudo git clone <url-do-repositório> /opt/kan-agent
+sudo git clone <repository-url> /opt/kan-agent
 sudo chown -R davidsantana06: /opt/kan-agent
 cd /opt/kan-agent
 uv sync
 ```
 
-### 2. Imagens
+### 2. Images
 
-Construa a imagem base primeiro. As imagens dos agentes dependem dela.
+Build the base image first. The agent images use it.
 
 ```bash
 docker build -t kan-agent-base agents/base
@@ -113,14 +113,14 @@ docker build -t kan-agent-codex agents/codex
 docker build -t kan-agent-agy agents/agy
 ```
 
-### 3. Pastas de login e de estado
+### 3. Login and state folders
 
 ```bash
 sudo mkdir -p /var/lib/kan-agent/codex/auth /var/lib/kan-agent/codex/state
 sudo chown -R davidsantana06: /var/lib/kan-agent
 ```
 
-### 4. Arquivo de ambiente
+### 4. Environment file
 
 ```bash
 sudo mkdir -p /etc/kan-agent
@@ -129,29 +129,29 @@ sudo chmod 600 /etc/kan-agent/codex.env
 sudoedit /etc/kan-agent/codex.env
 ```
 
-O systemd lê o arquivo como root, então ele pode ficar com permissão `600`. Coloque entre aspas duplas os valores com espaço. Coloque o `AGENT_CMD` entre aspas simples, para que o `$(...)` do agy não seja executado ao carregar o arquivo.
+systemd reads this file as root, so the file can have mode `600`. Put each value that contains spaces in double quotes. Put `AGENT_CMD` in single quotes, so that the `$(...)` in the agy command does not run when the file loads.
 
-| Variável | Descrição |
+| Variable | Description |
 |---|---|
-| `KAN_API_URL` | Endereço da API do Kan, com `/api/v1` no fim. |
-| `KAN_API_KEY` | Chave de API do usuário do agente no Kan. |
-| `KAN_INPUT_LIST` | Nome da lista de entrada. |
-| `KAN_PROCESSING_LIST` | Nome da lista de processamento. A variável precisa existir, mas pode ficar vazia. |
-| `KAN_OUTPUT_LIST` | Nome da lista de saída. |
-| `AGENT_NAME` | Nome da instância. Aparece no comentário de erro. Use o mesmo nome da instância do systemd. |
-| `AGENT_IMAGE` | Imagem Docker do agente. |
-| `AGENT_CMD` | Comando que roda o agente dentro do container. |
-| `AGENT_AUTH_DIR` | Pasta do host com o login do agente. |
-| `AGENT_CUSTOM_FILE` | Arquivo de personalização. Um caminho relativo parte da pasta do repositório. A variável precisa existir, mas pode ficar vazia. |
-| `AGENT_LANGUAGE` | Idioma do resumo e dos arquivos de texto, por exemplo `pt-BR`. |
-| `MAX_FILE_SIZE_MB` | Tamanho máximo de cada anexo. O limite do Kan é 50. |
-| `TASK_TIMEOUT_MINUTES` | Tempo máximo de cada tarefa. |
-| `DAILY_LIMIT` | Número máximo de execuções por dia. |
-| `STATE_DIR` | Pasta do contador diário. |
+| `KAN_API_URL` | The address of the Kan API, with `/api/v1` at the end. |
+| `KAN_API_KEY` | The API key of the agent's Kan user. |
+| `KAN_INPUT_LIST` | The name of the input list. |
+| `KAN_PROCESSING_LIST` | The name of the processing list. The variable must exist, but it can be empty. |
+| `KAN_OUTPUT_LIST` | The name of the output list. |
+| `AGENT_NAME` | The name of the instance. It shows in the error comment. Use the systemd instance name. |
+| `AGENT_IMAGE` | The Docker image of the agent. |
+| `AGENT_CMD` | The command that runs the agent in the container. |
+| `AGENT_AUTH_DIR` | The host folder with the agent's login. |
+| `AGENT_CUSTOM_FILE` | The customization file. A relative path starts at the repository folder. The variable must exist, but it can be empty. |
+| `AGENT_LANGUAGE` | The language of the summary and of the text files, for example `en`. |
+| `MAX_FILE_SIZE_MB` | The maximum size of each attachment. The Kan limit is 50. |
+| `TASK_TIMEOUT_MINUTES` | The maximum duration of each task. |
+| `DAILY_LIMIT` | The maximum number of runs in one day. |
+| `STATE_DIR` | The folder of the daily counter. |
 
-Valores que mudam por agente:
+Values that change for each agent:
 
-| Variável | Codex | agy |
+| Variable | Codex | agy |
 |---|---|---|
 | `AGENT_NAME` | `codex` | `agy` |
 | `AGENT_IMAGE` | `kan-agent-codex` | `kan-agent-agy` |
@@ -159,19 +159,19 @@ Valores que mudam por agente:
 | `AGENT_AUTH_DIR` | `/var/lib/kan-agent/codex/auth` | `/var/lib/kan-agent/agy/auth` |
 | `STATE_DIR` | `/var/lib/kan-agent/codex/state` | `/var/lib/kan-agent/agy/state` |
 
-### 5. Personalização
+### 5. Customization
 
-O arquivo de personalização entra no prompt depois do `AGENTS.md`. Use-o para definir, por exemplo, o estilo de escrita e o formato das imagens. As regras dele têm prioridade sobre o `AGENTS.md`, menos na seção Output.
+The customization file goes into the prompt after `AGENTS.md`. Use it to set, for example, the writing style and the image format. Its rules have priority over `AGENTS.md`, except in the Output section.
 
 ```bash
 cp custom.example.md custom.md
 ```
 
-O `custom.md` fica fora do Git. Se o arquivo indicado não existir, o executor para antes de mover o card. Para usar uma personalização diferente em cada agente, use um caminho absoluto, por exemplo `/etc/kan-agent/codex.md`. Para não usar personalização, deixe `AGENT_CUSTOM_FILE` vazia.
+Git ignores `custom.md`. If the file does not exist, the executor stops before it moves the card. To give each agent a different customization, use an absolute path, for example `/etc/kan-agent/codex.md`. To use no customization, leave `AGENT_CUSTOM_FILE` empty.
 
 ### 6. Login
 
-Faça o login uma vez por agente. O comando precisa de um terminal (`-it`).
+Log in one time for each agent. The command needs a terminal (`-it`).
 
 Codex:
 
@@ -185,13 +185,13 @@ agy:
 docker run -it --rm --user "$(id -u):$(id -g)" -v /var/lib/kan-agent/agy/auth:/auth kan-agent-agy agy -p "Say hi"
 ```
 
-O agy mostra uma URL. Abra a URL no navegador, faça o login e cole o código no terminal em até 60 segundos. O agy responde à mensagem quando o login termina. Não use o modo interativo do agy (sem `-p`), porque a tela dele corrompe a URL.
+agy shows a URL. Open the URL in a browser, log in, and paste the code in the terminal within 60 seconds. agy answers the message when the login is complete. Do not use the interactive mode of agy (without `-p`), because its screen breaks the URL.
 
-Depois do login, a pasta de login tem o arquivo `auth.json` no Codex (mais um arquivo de trava) e o arquivo `antigravity-oauth-token` no agy.
+After the login, the login folder contains `auth.json` for Codex (plus a lock file) and `antigravity-oauth-token` for agy.
 
-### 7. Agendamento
+### 7. Scheduling
 
-Crie `/etc/systemd/system/kan-agent@.service`:
+Create `/etc/systemd/system/kan-agent@.service`:
 
 ```ini
 [Unit]
@@ -206,7 +206,7 @@ EnvironmentFile=/etc/kan-agent/%i.env
 ExecStart=/usr/bin/flock -n /run/lock/kan-agent-%i.lock /home/davidsantana06/.local/bin/uv run --project /opt/kan-agent /opt/kan-agent/kan_agent.py
 ```
 
-Crie `/etc/systemd/system/kan-agent@.timer`:
+Create `/etc/systemd/system/kan-agent@.timer`:
 
 ```ini
 [Unit]
@@ -220,25 +220,25 @@ OnUnitInactiveSec=2min
 WantedBy=timers.target
 ```
 
-Ative um timer por agente:
+Enable one timer for each agent:
 
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now kan-agent@codex.timer kan-agent@agy.timer
 ```
 
-O nome da instância (`codex` em `kan-agent@codex`) escolhe o arquivo de ambiente e a trava. O `flock -n` impede duas execuções da mesma instância ao mesmo tempo. Instâncias diferentes rodam em paralelo.
+The instance name (`codex` in `kan-agent@codex`) selects the environment file and the lock. `flock -n` prevents two runs of the same instance at the same time. Different instances run in parallel.
 
-## Operação
+## Operation
 
-| Tarefa | Comando |
+| Task | Command |
 |---|---|
-| Ver o log | `journalctl -u kan-agent@codex -f` |
-| Rodar agora | `sudo systemctl start kan-agent@codex.service` |
-| Ver o contador do dia | `cat /var/lib/kan-agent/codex/state/$(date +%F).count` |
-| Pausar um agente | `sudo systemctl disable --now kan-agent@codex.timer` |
+| Read the log | `journalctl -u kan-agent@codex -f` |
+| Run now | `sudo systemctl start kan-agent@codex.service` |
+| Read today's counter | `cat /var/lib/kan-agent/codex/state/$(date +%F).count` |
+| Pause an agent | `sudo systemctl disable --now kan-agent@codex.timer` |
 
-### Atualização
+### Update
 
 ```bash
 cd /opt/kan-agent
@@ -249,27 +249,27 @@ docker build --no-cache -t kan-agent-codex agents/codex
 docker build --no-cache -t kan-agent-agy agents/agy
 ```
 
-As CLIs dos agentes só mudam de versão quando as imagens são reconstruídas. A atualização automática do agy fica desligada.
+The agent CLIs change version only when you rebuild the images. The automatic update of agy is off.
 
-## Adicionar um agente
+## Add an agent
 
-1. Crie a pasta `agents/<agente>/` com um `Dockerfile` no mesmo padrão dos outros:
-   - Comece com `FROM kan-agent-base`.
-   - Instale a CLI do agente como `root` e volte para `USER node`.
-   - Crie um link do arquivo de login do agente para `/auth`.
-   - Defina `ENV SKILLS_AGENT=<id>`, com o identificador do agente na CLI `skills`.
-2. Confirme que a CLI roda sem terminal, lê o prompt, grava arquivos e não pede aprovação.
-3. Siga os passos de instalação 2 a 7 com o nome do agente novo.
+1. Create the folder `agents/<agent>/` with a `Dockerfile` that follows the same pattern as the others:
+   - Start with `FROM kan-agent-base`.
+   - Install the agent CLI as `root`, then set `USER node` again.
+   - Create a link from the agent's login file to `/auth`.
+   - Set `ENV SKILLS_AGENT=<id>`, with the agent identifier of the `skills` CLI.
+2. Make sure that the CLI runs without a terminal, reads the prompt, writes files, and does not ask for approval.
+3. Do installation steps 2 to 7 with the name of the new agent.
 
-O código do executor não muda.
+The executor code does not change.
 
-## Solução de problemas
+## Troubleshooting
 
-| Sintoma | Causa provável | Correção |
+| Symptom | Probable cause | Fix |
 |---|---|---|
-| O card não sai da lista de entrada. | O card não está atribuído ao usuário do agente, o quadro foi ignorado ou o limite diário acabou. | Veja o log. Procure "skipped" ou "Daily limit reached". |
-| Comentário "the agent exited with code N". | O agente falhou. Uma causa comum é o login expirado. | Veja o log. Se o login expirou, refaça o passo 6. |
-| Comentário "exceeded the time limit". | A tarefa levou mais que `TASK_TIMEOUT_MINUTES`. | Aumente o valor ou divida a tarefa. |
-| `FileNotFoundError` no log. | O arquivo de `AGENT_CUSTOM_FILE` não existe. | Copie o `custom.example.md` (passo 5) ou deixe a variável vazia. |
-| Um anexo não aparece no card. | O arquivo passou de `MAX_FILE_SIZE_MB`. | Veja o aviso no log. |
-| Erro 404 ou 405 ao mover o card. | A versão do Kan mudou. O executor usa `PUT /cards/{id}`, e as versões mais novas do Kan usam `PATCH`. | Ajuste `_move` no `kan_agent.py`. |
+| The card stays in the input list. | The card is not assigned to the agent's user, the executor skipped the board, or the instance reached the daily limit. | Read the log. Look for "skipped" or "Daily limit reached". |
+| Comment "the agent exited with code N". | The agent failed. A frequent cause is an expired login. | Read the log. If the login expired, do step 6 again. |
+| Comment "exceeded the time limit". | The task took longer than `TASK_TIMEOUT_MINUTES`. | Increase the value or split the task. |
+| `FileNotFoundError` in the log. | The file in `AGENT_CUSTOM_FILE` does not exist. | Copy `custom.example.md` (step 5) or leave the variable empty. |
+| An attachment is missing on the card. | The file is larger than `MAX_FILE_SIZE_MB`. | Read the warning in the log. |
+| Error 404 or 405 when the executor moves the card. | The Kan version changed. The executor uses `PUT /cards/{id}`, and newer Kan versions use `PATCH`. | Change `_move` in `kan_agent.py`. |
