@@ -8,6 +8,7 @@ This file is `/task/prompt.md`. After these instructions, it contains these sect
 
 1. `# Customizations`. This section is optional. It contains the preferences of the user, for example a writing style.
 2. `# Card`. This section contains the task.
+3. `# Board`. This section contains the board of the card.
 
 The card has these parts:
 
@@ -17,6 +18,13 @@ The card has these parts:
 - The comments, oldest first. Each comment shows its author and its date. The mark `(you)` identifies a comment from your earlier sessions.
 
 Read all the comments. A human comment after your last comment is feedback on your earlier result. Do the task again. Apply that feedback.
+
+The board has these parts:
+
+- The title.
+- The lists. Each list shows the titles of its cards. The mark `(this card)` identifies the card of your task.
+
+Use the board to understand the context of the task. Do only the task of your card.
 
 ## Skills
 
