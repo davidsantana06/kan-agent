@@ -58,14 +58,14 @@ def _normalize_name(name):
 
 
 def _find_lists(board):
-    matches = {
-        variable: [
-            item["publicId"]
-            for item in board["lists"]
-            if _normalize_name(item["name"]) == _normalize_name(os.environ[variable])
+    matches = {}
+    for variable in _LIST_VARIABLES:
+        name = _normalize_name(os.environ[variable])
+        matches[variable] = [
+            board_list["publicId"]
+            for board_list in board["lists"]
+            if _normalize_name(board_list["name"]) == name
         ]
-        for variable in _LIST_VARIABLES
-    }
 
     has_input_list = bool(matches["KAN_INPUT_LIST"])
     if not has_input_list:
@@ -97,18 +97,23 @@ def _find_candidates(email):
                 continue
 
             board_endpoint = _BOARD_ENDPOINT.format(board_id=board["publicId"])
-            detail = call_api("GET", board_endpoint)
+            board_detail = call_api("GET", board_endpoint)
             input_list_id = lists["KAN_INPUT_LIST"]
             cards = next(
-                item["cards"]
-                for item in detail["lists"]
-                if item["publicId"] == input_list_id
+                board_list["cards"]
+                for board_list in board_detail["lists"]
+                if board_list["publicId"] == input_list_id
             )
 
             for card in cards:
                 is_member = any(member["email"] == email for member in card["members"])
                 if is_member:
-                    yield card["publicId"], lists, detail
+                    yield card["publicId"], lists, board_detail
+
+
+def _format_section(header, lines):
+    body = "\n".join(lines) or "(empty)"
+    return f"### {header}\n\n{body}"
 
 
 def _format_comments(card, email):
@@ -123,9 +128,9 @@ def _format_comments(card, email):
         is_own = user["email"] == email
         mark = " (you)" if is_own else ""
         author = user["name"] or user["email"]
-        header = f"### {author}{mark} · {activity['createdAt']}"
+        header = f"{author}{mark} · {activity['createdAt']}"
         body = activity["comment"]["comment"]
-        comments.append(f"{header}\n\n{body}")
+        comments.append(_format_section(header, [body]))
 
     return comments or ["(none)"]
 
@@ -139,9 +144,7 @@ def _format_checklists(card):
             mark = "x" if item["completed"] else " "
             lines.append(f"- [{mark}] {item['title']}")
 
-        header = f"### {checklist['name']}"
-        body = "\n".join(lines) or "(empty)"
-        checklists.append(f"{header}\n\n{body}")
+        checklists.append(_format_section(checklist["name"], lines))
 
     return checklists or ["(none)"]
 
@@ -149,15 +152,13 @@ def _format_checklists(card):
 def _format_board(board, card_id):
     lists = []
 
-    for item in board["lists"]:
+    for board_list in board["lists"]:
         lines = []
-        for card in item["cards"]:
+        for card in board_list["cards"]:
             mark = " (this card)" if card["publicId"] == card_id else ""
             lines.append(f"- {card['title']}{mark}")
 
-        header = f"### {item['name']}"
-        body = "\n".join(lines) or "(empty)"
-        lists.append(f"{header}\n\n{body}")
+        lists.append(_format_section(board_list["name"], lines))
 
     return lists or ["(none)"]
 
@@ -263,16 +264,17 @@ if __name__ == "__main__":
         raise SystemExit
 
     email = call_api("GET", _USER_ENDPOINT)["email"]
-    card_id, lists, board = next(_find_candidates(email), (None, None, None))
-    if not card_id:
+    candidate = next(_find_candidates(email), None)
+    if not candidate:
         raise SystemExit
 
     counter.parent.mkdir(parents=True, exist_ok=True)
     counter.write_text(str(runs + 1))
 
+    card_id, lists, board_detail = candidate
     card = call_api("GET", _CARD_ENDPOINT.format(card_id=card_id))
     _LOGGER.info("Card %s: %s", card_id, card["title"])
-    prompt = _build_prompt(card, board, email)
+    prompt = _build_prompt(card, board_detail, email)
 
     processing_list_id = lists["KAN_PROCESSING_LIST"]
     if processing_list_id:
