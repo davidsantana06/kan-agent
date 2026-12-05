@@ -18,7 +18,7 @@ input list ──► processing list ──► output list
 
 1. You create a card in the input list and assign it to the agent's Kan user.
 2. The executor picks it up and moves it to the processing list, if the board has one.
-3. The agent reads the card's title, description, and comments, then does the task.
+3. The agent reads the card's title, description, checklists, and comments, then does the task. It also gets the titles of the board's cards as context.
 4. The executor posts the agent's summary as a comment, uploads its files, and moves the card to the output list.
 5. To ask for changes, comment on the card and move it back to the input list. The agent redoes the task with your feedback.
 
