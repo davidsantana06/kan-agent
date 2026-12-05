@@ -27,7 +27,7 @@ _COMMENTS_ENDPOINT = "/cards/{card_id}/comments"
 _ATTACHMENTS_ENDPOINT = "/cards/{card_id}/attachments"
 
 
-def _call_api(method, path, headers=None, **kwargs):
+def call_api(method, path, headers=None, **kwargs):
     url = os.environ["KAN_API_URL"] + path
     auth_headers = {"Authorization": f"Bearer {os.environ['KAN_API_KEY']}"}
 
@@ -45,12 +45,12 @@ def _call_api(method, path, headers=None, **kwargs):
 
 def _add_comment(card_id, text):
     endpoint = _COMMENTS_ENDPOINT.format(card_id=card_id)
-    _call_api("POST", endpoint, json={"comment": text})
+    call_api("POST", endpoint, json={"comment": text})
 
 
 def _move_card(card_id, list_id):
     endpoint = _CARD_ENDPOINT.format(card_id=card_id)
-    _call_api("PUT", endpoint, json={"listPublicId": list_id})
+    call_api("PUT", endpoint, json={"listPublicId": list_id})
 
 
 def _normalize_name(name):
@@ -87,17 +87,17 @@ def _find_lists(board):
 
 
 def _find_candidates(email):
-    for membership in _call_api("GET", _WORKSPACES_ENDPOINT):
+    for membership in call_api("GET", _WORKSPACES_ENDPOINT):
         workspace_id = membership["workspace"]["publicId"]
         boards_endpoint = _BOARDS_ENDPOINT.format(workspace_id=workspace_id)
 
-        for board in _call_api("GET", boards_endpoint):
+        for board in call_api("GET", boards_endpoint):
             lists = _find_lists(board)
             if not lists:
                 continue
 
             board_endpoint = _BOARD_ENDPOINT.format(board_id=board["publicId"])
-            detail = _call_api("GET", board_endpoint)
+            detail = call_api("GET", board_endpoint)
             input_list_id = lists["KAN_INPUT_LIST"]
             cards = next(
                 item["cards"]
@@ -249,7 +249,7 @@ def _upload_files(card_id, folder):
             "x-file-content-type": content_type,
         }
         content = path.read_bytes()
-        _call_api("POST", endpoint, data=content, headers=headers)
+        call_api("POST", endpoint, data=content, headers=headers)
 
 
 if __name__ == "__main__":
@@ -262,7 +262,7 @@ if __name__ == "__main__":
         _LOGGER.info("Daily limit reached.")
         raise SystemExit
 
-    email = _call_api("GET", _USER_ENDPOINT)["email"]
+    email = call_api("GET", _USER_ENDPOINT)["email"]
     card_id, lists, board = next(_find_candidates(email), (None, None, None))
     if not card_id:
         raise SystemExit
@@ -270,7 +270,7 @@ if __name__ == "__main__":
     counter.parent.mkdir(parents=True, exist_ok=True)
     counter.write_text(str(runs + 1))
 
-    card = _call_api("GET", _CARD_ENDPOINT.format(card_id=card_id))
+    card = call_api("GET", _CARD_ENDPOINT.format(card_id=card_id))
     _LOGGER.info("Card %s: %s", card_id, card["title"])
     prompt = _build_prompt(card, board, email)
 
