@@ -111,6 +111,8 @@ EnvironmentFile=/etc/kan-agent/%i.env
 ExecStart=/usr/bin/flock -n /run/lock/kan-agent-%i.lock /home/<user>/.local/bin/uv run --project /opt/kan-agent /opt/kan-agent/kan_agent.py
 ```
 
+If uv lives elsewhere, use the path from `command -v uv` in `ExecStart`.
+
 Create `/etc/systemd/system/kan-agent@.timer`:
 
 ```ini
@@ -155,7 +157,7 @@ docker build --no-cache -t kan-agent-codex agents/codex
 
 ### Adding an agent
 
-Create `agents/<agent>/Dockerfile` following the pattern of `agents/codex/Dockerfile`, with a CLI that runs without a terminal or approval prompts. Then repeat installation steps 2 to 7 with the new name. The executor doesn't change.
+Create `agents/<agent>/Dockerfile` following the pattern of `agents/codex/Dockerfile`, with a CLI that runs without a terminal or approval prompts. Then repeat installation steps 2 to 7 with the new name, its own `AGENT_CMD`, and its login command. The executor doesn't change.
 
 ## 🧹 Uninstalling
 
@@ -177,4 +179,4 @@ This also deletes Codex's login. To revoke the agent's access to Kan, delete its
 | "Board … skipped" in the log.           | The board has the input list but no output list, or two of its lists have the same name.      | Rename the lists.                                       |
 | Comment "the agent exited with code N". | The agent failed, often due to an expired login.                                              | Check the log. If the login expired, repeat step 6.     |
 | Comment "exceeded the time limit".      | The task took longer than `TASK_TIMEOUT_MINUTES`.                                             | Raise the limit or split the task.                      |
-| Error 404 or 405 when moving a card.    | Kan changed: the executor uses `PUT /cards/{id}`, newer versions use `PATCH`.                 | Update `_move` in `kan_agent.py`.                       |
+| Error 404 or 405 when moving a card.    | Kan changed: the executor uses `PUT /cards/{id}`, newer versions use `PATCH`.                 | Update `_move_card` in `kan_agent.py`.                  |
