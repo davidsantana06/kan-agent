@@ -13,6 +13,7 @@ The card has these parts:
 
 - The title.
 - The description. It can contain HTML.
+- The checklists. The mark `[x]` identifies a completed item. The mark `[ ]` identifies an item that is not completed.
 - The comments, oldest first. Each comment shows its author and its date. The mark `(you)` identifies a comment from your earlier sessions.
 
 Read all the comments. A human comment after your last comment is feedback on your earlier result. Do the task again. Apply that feedback.

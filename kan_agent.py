@@ -130,6 +130,22 @@ def _format_comments(card, email):
     return comments or ["(none)"]
 
 
+def _format_checklists(card):
+    checklists = []
+
+    for checklist in sorted(card["checklists"], key=lambda item: item["index"]):
+        lines = []
+        for item in sorted(checklist["items"], key=lambda item: item["index"]):
+            mark = "x" if item["completed"] else " "
+            lines.append(f"- [{mark}] {item['title']}")
+
+        header = f"### {checklist['name']}"
+        body = "\n".join(lines) or "(empty)"
+        checklists.append(f"{header}\n\n{body}")
+
+    return checklists or ["(none)"]
+
+
 def _build_prompt(card, email):
     instructions = _AGENTS_FILE.read_text()
     for variable in _PROMPT_VARIABLES:
@@ -148,6 +164,8 @@ def _build_prompt(card, email):
         card["title"],
         "## Description",
         card["description"] or "(empty)",
+        "## Checklists",
+        *_format_checklists(card),
         "## Comments",
         *_format_comments(card, email),
     ]
