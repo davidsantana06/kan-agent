@@ -94,7 +94,17 @@ Do this once, and follow the instructions on screen. It needs a terminal (`-it`)
 docker run -it --rm --user "$(id -u):$(id -g)" -v /var/lib/kan-agent/codex/auth:/auth kan-agent-codex codex login --device-auth
 ```
 
-### 7. Schedule it
+### 7. Join a workspace
+
+The agent only sees the workspaces where it's a member. As a workspace admin, create an invite link in Kan. Then accept it with the agent's API key:
+
+```bash
+sudo systemd-run --pipe --wait --collect --quiet -p User=<user> -p EnvironmentFile=/etc/kan-agent/codex.env /home/<user>/.local/bin/uv run --project /opt/kan-agent /opt/kan-agent/kan_join.py <invite-link>
+```
+
+The command uses `sudo` because only root can read the `.env` file. Repeat it for each workspace. If uv lives elsewhere, use the path from `command -v uv`.
+
+### 8. Schedule it
 
 Create `/etc/systemd/system/kan-agent@.service`:
 
@@ -142,6 +152,7 @@ sudo systemctl enable --now kan-agent@codex.timer
 | Run now               | `sudo systemctl start kan-agent@codex.service`         |
 | See today's run count | `cat /var/lib/kan-agent/codex/state/$(date +%F).count` |
 | Pause the agent       | `sudo systemctl disable --now kan-agent@codex.timer`   |
+| Join a workspace      | Repeat installation step 7.                            |
 
 ### Updating
 
@@ -157,7 +168,7 @@ docker build --no-cache -t kan-agent-codex agents/codex
 
 ### Adding an agent
 
-Create `agents/<agent>/Dockerfile` following the pattern of `agents/codex/Dockerfile`, with a CLI that runs without a terminal or approval prompts. Then repeat installation steps 2 to 7 with the new name, its own `AGENT_CMD`, and its login command. The executor doesn't change.
+Create `agents/<agent>/Dockerfile` following the pattern of `agents/codex/Dockerfile`, with a CLI that runs without a terminal or approval prompts. Then repeat installation steps 2 to 8 with the new name, its own `AGENT_CMD`, and its login command. The executor doesn't change.
 
 ## 🧹 Uninstalling
 
