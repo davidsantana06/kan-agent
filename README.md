@@ -1,6 +1,8 @@
-**🤖 kan-agent** hands cards from a self-hosted [Kan.bn](https://kan.bn) board to command-line AI agents. You assign a card to an agent, it does the task in a disposable Docker container, and the result comes back to the card as a comment with attachments.
+**🤖 Kan Agent** hands cards from a self-hosted [Kan.bn](https://kan.bn) board to command-line AI agents. You assign a card to an agent, it does the task in a disposable Docker container, and the result comes back to the card as a comment with attachments.
 
 It currently runs **Codex**, and you can add other agent CLIs. Each agent is its own instance of the same executor, with its own Kan user, API key, login, lock, daily limit, and Docker image.
+
+Kan Agent is an independent project. It isn't affiliated with Kan.bn.
 
 ![Python](https://img.shields.io/badge/python-3670A0?style=for-the-badge&logo=python&logoColor=ffdd54)
 ![uv](https://img.shields.io/badge/uv-DE5FE9?style=for-the-badge&logo=uv&logoColor=white)
@@ -110,7 +112,7 @@ Create `/etc/systemd/system/kan-agent@.service`:
 
 ```ini
 [Unit]
-Description=kan-agent (%i)
+Description=Kan Agent (%i)
 After=docker.service network-online.target
 Wants=network-online.target
 
@@ -127,7 +129,7 @@ Create `/etc/systemd/system/kan-agent@.timer`:
 
 ```ini
 [Unit]
-Description=kan-agent (%i) timer
+Description=Kan Agent (%i) timer
 
 [Timer]
 OnBootSec=2min
