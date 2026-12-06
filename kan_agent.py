@@ -16,6 +16,8 @@ _PROMPT_VARIABLES = ("AGENT_LANGUAGE", "MAX_FILE_SIZE_MB", "TASK_TIMEOUT_MINUTES
 _LIST_VARIABLES = ("KAN_INPUT_LIST", "KAN_PROCESSING_LIST", "KAN_OUTPUT_LIST")
 _COMMENT_ADDED = "card.updated.comment.added"
 _TIMEOUT_EXIT_CODE = 124
+_SKIPPED_STATUSES = (403, 404)
+_BOARD_FILTERS = {"type": "regular", "archived": "false"}
 _LOGGER = logging.getLogger(__name__)
 
 _USER_ENDPOINT = "/users/me"
@@ -86,18 +88,38 @@ def _find_lists(board):
     return {variable: ids[0] if ids else None for variable, ids in matches.items()}
 
 
+def _get_or_skip(kind, name, endpoint, **kwargs):
+    try:
+        return call_api("GET", endpoint, **kwargs)
+    except requests.HTTPError as error:
+        status = error.response.status_code
+        if status not in _SKIPPED_STATUSES:
+            raise
+
+        _LOGGER.warning("%s %r skipped: Kan returned %s.", kind, name, status)
+        return None
+
+
 def _find_candidates(email):
     for membership in call_api("GET", _WORKSPACES_ENDPOINT):
-        workspace_id = membership["workspace"]["publicId"]
-        boards_endpoint = _BOARDS_ENDPOINT.format(workspace_id=workspace_id)
+        workspace = membership["workspace"]
+        boards_endpoint = _BOARDS_ENDPOINT.format(workspace_id=workspace["publicId"])
+        boards = _get_or_skip(
+            "Workspace", workspace["name"], boards_endpoint, params=_BOARD_FILTERS
+        )
+        if boards is None:
+            continue
 
-        for board in call_api("GET", boards_endpoint):
+        for board in boards:
             lists = _find_lists(board)
             if not lists:
                 continue
 
             board_endpoint = _BOARD_ENDPOINT.format(board_id=board["publicId"])
-            board_detail = call_api("GET", board_endpoint)
+            board_detail = _get_or_skip("Board", board["name"], board_endpoint)
+            if board_detail is None:
+                continue
+
             input_list_id = lists["KAN_INPUT_LIST"]
             cards = next(
                 board_list["cards"]
