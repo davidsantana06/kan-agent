@@ -24,7 +24,7 @@ input list ──► processing list ──► output list
 4. The executor posts the agent's summary as a comment, uploads its files, and moves the card to the output list.
 5. To ask for changes, comment on the card and move it back to the input list. The agent redoes the task with your feedback.
 
-List names are up to you, and case and spaces don't matter when matching them. The output list gets every finished card, after success or error, so no card runs twice.
+List names are up to you, and case and spaces don't matter when matching them. The output list gets every finished card, after success or error, so no card runs twice. The executor ignores templates and archived boards.
 
 The container never gets the Kan API key, doesn't run as root, and is deleted at the end. Only the agent's login stays on the host. That's why the agents can run with their approval prompts off.
 
@@ -106,6 +106,8 @@ sudo systemd-run --pipe --wait --collect --quiet -p User=<user> -p EnvironmentFi
 
 The command uses `sudo` because only root can read the `.env` file. Repeat it for each workspace. If uv lives elsewhere, use the path from `command -v uv`.
 
+In each workspace, the agent's user needs these permissions: `board:view`, `list:view`, `card:edit`, and `comment:create`. The `member` role may not have all of them. In Kan, grant the missing ones to the agent's user, or give it a role that has them.
+
 ### 8. Schedule it
 
 Create `/etc/systemd/system/kan-agent@.service`:
@@ -123,7 +125,7 @@ EnvironmentFile=/etc/kan-agent/%i.env
 ExecStart=/usr/bin/flock -n /run/lock/kan-agent-%i.lock /home/<user>/.local/bin/uv run --project /opt/kan-agent /opt/kan-agent/kan_agent.py
 ```
 
-If uv lives elsewhere, use the path from `command -v uv` in `ExecStart`.
+Replace `<user>` with your user in `User=` and in `ExecStart`. If uv lives elsewhere, use the path from `command -v uv` in `ExecStart`.
 
 Create `/etc/systemd/system/kan-agent@.timer`:
 
@@ -156,6 +158,20 @@ sudo systemctl enable --now kan-agent@codex.timer
 | Pause the agent       | `sudo systemctl disable --now kan-agent@codex.timer`   |
 | Join a workspace      | Repeat installation step 7.                            |
 
+A run that finds no card writes nothing to the log. Without `sudo`, `journalctl` may show only the executor's output. With `sudo`, it also shows when each run starts and ends.
+
+### Choosing the model
+
+Only the agent's login stays between runs, so set the model in `AGENT_CMD`. Without it, the agent uses its default, which can change when you rebuild the image. A higher reasoning level may need a larger `TASK_TIMEOUT_MINUTES`.
+
+With Codex, `/model` lists the models of your account:
+
+```bash
+docker run -it --rm --user "$(id -u):$(id -g)" -v /var/lib/kan-agent/codex/auth:/auth kan-agent-codex codex
+```
+
+In `AGENT_CMD`, pass the model ID with `-m` and the reasoning level with `-c model_reasoning_effort`, as in `.env.example`. The ID can differ from the name that `/model` shows.
+
 ### Updating
 
 Pull the code and rebuild the images. Rebuilding is also how Codex gets updated.
@@ -186,10 +202,12 @@ This also deletes Codex's login. To revoke the agent's access to Kan, delete its
 
 ## 🩺 Troubleshooting
 
-| Symptom                                 | Likely cause                                                                                  | Fix                                                     |
-| --------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| The card stays in the input list.       | It isn't assigned to the agent's user, the board was skipped, or the daily limit was reached. | Look for "skipped" or "Daily limit reached" in the log. |
-| "Board … skipped" in the log.           | The board has the input list but no output list, or two of its lists have the same name.      | Rename the lists.                                       |
-| Comment "the agent exited with code N". | The agent failed, often due to an expired login.                                              | Check the log. If the login expired, repeat step 6.     |
-| Comment "exceeded the time limit".      | The task took longer than `TASK_TIMEOUT_MINUTES`.                                             | Raise the limit or split the task.                      |
-| Error 404 or 405 when moving a card.    | Kan changed: the executor uses `PUT /cards/{id}`, newer versions use `PATCH`.                 | Update `_move_card` in `kan_agent.py`.                  |
+| Symptom                                  | Likely cause                                                                                  | Fix                                                     |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| The card stays in the input list.        | It isn't assigned to the agent's user, the board was skipped, or the daily limit was reached. | Look for "skipped" or "Daily limit reached" in the log. |
+| "Board … skipped" about its lists.       | The board has the input list but no output list, or two of its lists have the same name.      | Rename the lists.                                       |
+| "… skipped: Kan returned 403" or "404".  | The agent's user lacks a permission (403), or Kan can't find the board (404).                 | For 403, grant the permissions from step 7.             |
+| Comment "the agent exited with code N".  | The agent failed, often due to an expired login.                                              | Check the log. If the login expired, repeat step 6.     |
+| Comment "exceeded the time limit".       | The task took longer than `TASK_TIMEOUT_MINUTES`.                                             | Raise the limit or split the task.                      |
+| Error 404 or 405 when moving a card.     | Kan changed: the executor uses `PUT /cards/{id}`, newer versions use `PATCH`.                 | Update `_move_card` in `kan_agent.py`.                  |
+| `status=217/USER` in `systemctl status`. | `User=` in the service is still `<user>`, or that user doesn't exist.                         | Fix `User=`, then run `sudo systemctl daemon-reload`.   |
